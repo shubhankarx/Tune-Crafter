@@ -11,7 +11,7 @@ ReactGA.initialize(TRACKING_ID);
 
 
 const original = new URLSearchParams(window.location.search).get('view') === 'original';
-document.documentElement.classList.toggle('studio-page', !original);
+document.documentElement.classList.add(original ? 'original-page' : 'studio-page');
 
 ReactDOM.createRoot(document.getElementById('root')!).render(
   <React.StrictMode>

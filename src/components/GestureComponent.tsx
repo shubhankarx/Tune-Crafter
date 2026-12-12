@@ -4,9 +4,9 @@ import ReactGA from 'react-ga4';
 import RegionsPlugin from 'wavesurfer.js/src/plugin/regions';
 import 'bootstrap/dist/css/bootstrap.css';
 
-import { GestureRecognizer, FilesetResolver, DrawingUtils } from '@mediapipe/tasks-vision';
+import type { GestureRecognizer } from '@mediapipe/tasks-vision';
 import WaveSurfer from "wavesurfer.js";
-import * as tf from '@tensorflow/tfjs';
+import type { LayersModel, Tensor } from '@tensorflow/tfjs';
 import { GestureModel } from "../models/GestureModel";
 import { AudioManager } from "../AudioManager";
 import VolumeProgressBar from "./VolumeProgressBar";
@@ -90,6 +90,7 @@ const GestureComponent = (props: GestureComponentProps) => {
 
     // ---- Refs (read by the long-lived requestAnimationFrame loop / async handlers,
     //      which capture their first-render closure and would otherwise see stale state) ----
+    const visionModule = useRef<typeof import('@mediapipe/tasks-vision') | null>(null);
     const gestureRecognizerRef = useRef<GestureRecognizer | null>(null);
     const rafStartedRef = useRef<boolean>(false);
     const isRecordingRef = useRef<boolean>(false);
@@ -97,7 +98,8 @@ const GestureComponent = (props: GestureComponentProps) => {
     const liveBufferRef = useRef<number[][]>([]);          // rolling window of recent frames, always updated
     const recordingBufferRef = useRef<number[][]>([]);     // unbounded buffer, captures the full gesture while recording
     const recordedGesturesRef = useRef<RecordedGesture[]>([]);
-    const classifierRef = useRef<tf.LayersModel | null>(null);   // trained local model (single source of truth)
+    const classifierRef = useRef<LayersModel | null>(null);   // trained local model (single source of truth)
+    const tensor2dRef = useRef<typeof import('@tensorflow/tfjs').tensor2d | null>(null);
     const labelOrderRef = useRef<string[]>([]);            // label order used at train time => reused at predict time
     const gestureLabelRef = useRef<string>("");
     const gestureSoundMapRef = useRef<{ [key: string]: string }>({});
@@ -371,6 +373,15 @@ const GestureComponent = (props: GestureComponentProps) => {
             return vec;
         });
 
+        let tf;
+        try {
+            tf = await import('@tensorflow/tfjs');
+        } catch (error) {
+            setTrainingStatus("Could not load the training engine. Try training again.");
+            setIsTraining(false);
+            console.error("Error loading TensorFlow:", error);
+            return;
+        }
         const xs = tf.tensor2d(inputs);
         const ys = tf.tensor2d(labels);
         console.log("Training tensor shapes:", xs.shape, ys.shape, "labels:", labelOrder);
@@ -398,6 +409,7 @@ const GestureComponent = (props: GestureComponentProps) => {
                 }
             });
             classifierRef.current?.dispose(); // free the previous model before replacing it
+            tensor2dRef.current = tf.tensor2d;
             classifierRef.current = net;
             labelOrderRef.current = labelOrder;
             setIsModelTrained(true);
@@ -426,9 +438,10 @@ const GestureComponent = (props: GestureComponentProps) => {
     // disposes the intermediate tensors.
     const runPredict = async (features: number[]): Promise<number[] | null> => {
         const net = classifierRef.current;
-        if (!net) return null;
-        const input = tf.tensor2d([features]);
-        const out = net.predict(input) as tf.Tensor;
+        const tensor2d = tensor2dRef.current;
+        if (!net || !tensor2d) return null;
+        const input = tensor2d([features]);
+        const out = net.predict(input) as Tensor;
         try {
             const arr = (await out.array()) as number[][];
             return arr[0];
@@ -640,8 +653,10 @@ const GestureComponent = (props: GestureComponentProps) => {
 
         while (currentRetry < maxRetries) {
             try {
-                const vision = await FilesetResolver.forVisionTasks("https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision/wasm");
-                recognizer = await GestureRecognizer.createFromOptions(vision, {
+                const runtime = await import('@mediapipe/tasks-vision');
+                visionModule.current = runtime;
+                const vision = await runtime.FilesetResolver.forVisionTasks("https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision/wasm");
+                recognizer = await runtime.GestureRecognizer.createFromOptions(vision, {
                     baseOptions: {
                         modelAssetPath: "https://storage.googleapis.com/mediapipe-models/gesture_recognizer/gesture_recognizer/float16/1/gesture_recognizer.task"
                     },
@@ -737,6 +752,7 @@ const GestureComponent = (props: GestureComponentProps) => {
     };
 
     const drawHands = () => {
+        const { DrawingUtils, GestureRecognizer } = visionModule.current!;
         const drawingUtils = new DrawingUtils(canvasCtx);
         if (results && results.landmarks.length > 0) {
             for (const landmarks of results.landmarks) {

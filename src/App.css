@@ -28,9 +28,13 @@ html {
   /* Prevent scrolling */
   height: 100%;
   width: 100%;
+  font-family: Inter !important;
+}
+
+html.original-page,
+html.original-page body {
   background: url("/public/assets/images/background.png") no-repeat center center fixed;
   background-size: cover;
-  font-family: Inter !important;
 }
 
 
