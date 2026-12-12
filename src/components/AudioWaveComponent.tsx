@@ -5,25 +5,30 @@ import { AudioManager } from '../AudioManager';
 interface WaveformProps {
   audioUrl: string;
   soundManager: AudioManager;
+  studio?: boolean;
 }
 
 const AudioWaveComponent = React.forwardRef<WaveSurfer | null, WaveformProps>(
-  ({ audioUrl, soundManager }, ref) => {
+  ({ audioUrl, soundManager, studio = false }, ref) => {
     const wavesurferRef = useRef<WaveSurfer | null>(null);
     let [songs, setSongs] = useState(soundManager.getSongs());
     let [currentSong, setCurrentSong] = useState(soundManager.getCurrentSongIndex());
 
-    soundManager.addListener(() => {
-      setSongs(soundManager.getSongs());
-      setCurrentSong(soundManager.getCurrentSongIndex());
-    });
+    useEffect(() => {
+      const update = () => {
+        setSongs(soundManager.getSongs());
+        setCurrentSong(soundManager.getCurrentSongIndex());
+      };
+      soundManager.addListener(update);
+      return () => soundManager.removeListener(update);
+    }, [soundManager]);
 
     useEffect(() => {
       const wavesurfer = WaveSurfer.create({
         container: '#waveform',
         backend: 'WebAudio',
         waveColor: '#B01EB0',
-        progressColor: '#0B060E',
+        progressColor: studio ? '#ead3f2' : '#0B060E',
         cursorColor: '#F5F5F5',
         cursorWidth: 3,
         fillParent: true,
@@ -38,7 +43,7 @@ const AudioWaveComponent = React.forwardRef<WaveSurfer | null, WaveformProps>(
           wavesurferRef.current.destroy();
         }
       };
-    }, [audioUrl]);
+    }, [audioUrl, studio]);
 
     // Assign the handlePlay function to the ref
     useEffect(() => {
@@ -57,11 +62,16 @@ const AudioWaveComponent = React.forwardRef<WaveSurfer | null, WaveformProps>(
     };
 
     return (
-      <div style={{ marginTop: '10px', background: '#f5f5f51f', padding: "10px", borderRadius: '20px', position: "relative", zIndex: 1 }}>
+      <div className={studio ? "studio-wave" : undefined} style={{ marginTop: '10px', background: '#f5f5f51f', padding: "10px", borderRadius: '20px', position: "relative", zIndex: 1 }}>
         <div id="waveform">
         </div>
         <div className='trackNumbers' style={{ position: "relative" }}>
-          {songs.map((_: any, index: any) => (
+          {songs.map((song: { name: string; shortName?: string }, index: number) => studio ? (
+            <button type="button" key={index} className={index === currentSong ? 'selected' : ''}
+              aria-pressed={index === currentSong} onClick={() => changeSong(index)}>
+              {song.shortName || song.name}
+            </button>
+          ) : (
             <div
               key={index}
               className={`trackNumber ${index === currentSong ? 'currentTrack' : ''}`}

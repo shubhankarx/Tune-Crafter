@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect } from "react";
 import ReactGA from 'react-ga4';
 import 'bootstrap/dist/css/bootstrap.css';
 import WaveSurfer from "wavesurfer.js";
@@ -7,6 +7,7 @@ import currentMode from "../CurrentMode";
 
 interface SpeechComponentProps {
     waveform: WaveSurfer | null,
+    onStopped?: (message: string) => void,
     soundManager: AudioManager
 }
 
@@ -14,24 +15,26 @@ const SpeechComponent = (props: SpeechComponentProps) => {
     // Define a sensitivity value to control effect change speed
     var waveform = props.waveform;
     var soundManager = props.soundManager;
-    const recognition = new (window as any).webkitSpeechRecognition();
-    var currentWord = "";
-    var currentTime = 0;
+    const { onStopped } = props;
 
-    let [currentSong, setCurrentSong] = useState(soundManager.getCurrentSongIndex());
-
-    soundManager.addListener(() => {
-        setCurrentSong(soundManager.getCurrentSongIndex());
-        console.log("Song changed to: " + currentSong);
-        let currentSongName = document.getElementById('currentSongName') as HTMLOutputElement;
-        currentSongName.innerHTML = "🟣 Now Playing: " + soundManager.getCurrentSongName();
-    });
+    useEffect(() => {
+        const update = () => {
+            const label = document.getElementById('currentSongName');
+            if (label) label.innerHTML = "🟣 Now Playing: " + soundManager.getCurrentSongName();
+        };
+        soundManager.addListener(update);
+        return () => soundManager.removeListener(update);
+    }, [soundManager]);
 
     /**
      * This 'useEffect' handles voice recognition for controlling audio playback and updates the UI based on recognized voice commands.
      */
     useEffect(() => {
-        if ('webkitSpeechRecognition' in window && waveform != undefined) {
+        const Recognition = (window as any).webkitSpeechRecognition || (window as any).SpeechRecognition;
+        if (Recognition && waveform) {
+            const recognition = new Recognition();
+            let currentWord = "";
+            let currentTime = 0;
             recognition.continuous = true; // Continuously listen for commands
             recognition.interimResults = true;
             recognition.onresult = (event: any) => {
@@ -155,15 +158,23 @@ const SpeechComponent = (props: SpeechComponentProps) => {
             recognition.onstart = () => {
                 console.log("Voice recognition started");
             };
-            recognition.start();
+            recognition.onerror = (e: { error: string }) => {
+                onStopped?.(e.error === 'not-allowed' ? 'Microphone access was denied.' : 'Voice input stopped. Try again.');
+            };
+            recognition.onend = () => onStopped?.('');
+            try { recognition.start(); } catch { onStopped?.('Voice input could not start.'); }
+            return () => {
+                recognition.onend = recognition.onerror = recognition.onresult = null;
+                recognition.abort();
+            };
         }
 
-    });
+    }, [waveform, soundManager, onStopped]);
 
     return (
         <>
             <div style={{ marginTop: "20px" }}>
-                <p id='current_voice' className="currGesture">🎙️</p>
+                <p id='current_voice' className="currGesture">{onStopped ? "Listening for a command…" : "🎙️"}</p>
                 <p className="tooltipGesture">Voice commands</p>
             </div>
         </>

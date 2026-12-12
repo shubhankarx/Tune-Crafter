@@ -1,12 +1,13 @@
 import React, { Component } from "react";
 
-class SideBar extends Component {
+class SideBar extends Component<{ studio?: boolean }> {
 
     state = {
         isCollapsed: window.innerWidth < 700,
     }
 
     componentDidMount() {
+        if (this.props.studio) return;
         window.addEventListener("resize", this.handleResize);
     }
 
@@ -61,10 +62,7 @@ class SideBar extends Component {
     render() {
         const { isCollapsed } = this.state;
 
-        return (
-            <div className="sidebar" id="sideBar_1" style={isCollapsed ? { width: "40px" } : { width: "250px" }}>
-                <button className="closebtn" id="btnClose" onClick={this.toggleCollapse}>{isCollapsed ? "☰" : "×"}</button>
-                <div id="content" style={isCollapsed ? { display: "none" } : { display: "block" }}>
+        const guide = <>
                     <strong>Voice commands 🎙️</strong>
                     <ul style={{ paddingLeft: "15px" }}>
                         <li>🎙️ Start/Play</li>
@@ -87,6 +85,15 @@ class SideBar extends Component {
                         <li>Right Hand ✌️ + 🤞: Close a loop</li>
                         <li>Left Hand ✌️: To remove a loop</li>
                     </ul>
+        </>;
+        if (this.props.studio) return <details className="control-guide">
+            <summary>Control guide</summary><div className="guide-commands">{guide}</div>
+        </details>;
+        return (
+            <div className="sidebar" id="sideBar_1" style={isCollapsed ? { width: "40px" } : { width: "250px" }}>
+                <button className="closebtn" id="btnClose" onClick={this.toggleCollapse}>{isCollapsed ? "☰" : "×"}</button>
+                <div id="content" style={isCollapsed ? { display: "none" } : { display: "block" }}>
+                    {guide}
                 </div>
             </div>
         );

@@ -38,12 +38,18 @@ export class AudioManager {
     this.pianoAudioBufferMap = new Map();
     this.customAudioBufferMap = new Map();
 
-    this.waveform = waveform;
+    this.setWaveform(waveform);
+  }
 
-    waveform?.on('finish', () => {
-      this.nextSong();
-      this.newTrack();
-    });
+  private advance = () => {
+    this.nextSong();
+    this.newTrack();
+  };
+
+  setWaveform(waveform: WaveSurfer | null) {
+    this.waveform?.un('finish', this.advance);
+    this.waveform = waveform;
+    waveform?.on('finish', this.advance);
   }
 
   // Initialize the AudioContext
@@ -158,13 +164,13 @@ export class AudioManager {
   //Function to change track over the waveForm
   public newTrack = () => {
     this.waveform?.load("assets/sounds/" + this.getCurrentSong());
-    this.waveform?.on('ready', () => {
+    this.waveform?.once('ready', () => {
       this.waveform?.play();
     });
     let current_voice = document.getElementById('current_voice') as HTMLOutputElement;
-    current_voice.innerText = "🎙️ New Track ✅";
+    if (current_voice) current_voice.innerText = "🎙️ New Track ✅";
     let currentSongName = document.getElementById('currentSongName') as HTMLOutputElement;
-    currentSongName.innerHTML = "🟣 Now Playing: " + this.songs[this.currentSong].name;
+    if (currentSongName) currentSongName.innerHTML = "🟣 Now Playing: " + this.songs[this.currentSong].name;
     this.fireListeners();
   }
 

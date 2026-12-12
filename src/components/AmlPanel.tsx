@@ -23,6 +23,9 @@ import { ExplanationSonifier } from "../utils/ExplanationSonifier";
 type ServerStatus = "unknown" | "checking" | "connected" | "unreachable";
 
 interface AmlPanelProps {
+    canCapture?: boolean;
+    enoughLabels?: boolean;
+    studio?: boolean;
     // Snapshot of the recorded samples as the AML train payload.
     getTrainingData: () => { x: number[][]; y: string[] };
     // Open the shared "draw now" capture window and resolve the feature vector
@@ -154,10 +157,11 @@ const AmlPanel = (props: AmlPanelProps) => {
                         fontWeight: "bold", cursor: "pointer",
                     }}
                 >
-                    {badge.dot} {badge.text} ⟳
+                    {props.studio ? ({ unknown: "Check connection", checking: "Connecting…", connected: "Connected", unreachable: "Local server offline" })[serverStatus] : badge.dot + " " + badge.text} ⟳
                 </button>
             </div>
 
+            {props.studio && serverStatus === "unreachable" && <p className="tool-note">AML requires the local server on port 5001. Recording and standard training are available in Record &amp; train.</p>}
             {/* Training controls */}
             <div style={{ display: "flex", alignItems: "center", gap: "10px", flexWrap: "wrap" }}>
                 <label style={{ display: "flex", alignItems: "center", gap: "6px" }}>
@@ -173,7 +177,7 @@ const AmlPanel = (props: AmlPanelProps) => {
                 </label>
                 <button
                     onClick={handleTrain}
-                    disabled={isTraining}
+                    disabled={isTraining || (props.studio && (serverStatus !== "connected" || !props.enoughLabels))}
                     style={{
                         backgroundColor: isTraining ? "#999" : "darkorange",
                         color: "white", padding: "10px 14px", borderRadius: "5px",
@@ -184,7 +188,7 @@ const AmlPanel = (props: AmlPanelProps) => {
                 </button>
                 <button
                     onClick={handlePredict}
-                    disabled={!model || isCapturing || isTraining}
+                    disabled={props.canCapture === false || !model || isCapturing || isTraining}
                     style={{
                         backgroundColor: isCapturing ? "#00C8FF" : (model ? "#b8860b" : "#999"),
                         color: "white", padding: "10px 14px", borderRadius: "5px",

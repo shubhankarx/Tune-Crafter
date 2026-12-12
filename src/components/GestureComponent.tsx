@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef } from "react";
+import { createPortal } from "react-dom";
 import ReactGA from 'react-ga4';
 import RegionsPlugin from 'wavesurfer.js/src/plugin/regions';
 import 'bootstrap/dist/css/bootstrap.css';
@@ -40,6 +41,8 @@ interface RecordedGesture {
 }
 
 interface GestureComponentProps {
+    studio?: boolean,
+    cameraActive?: boolean,
     video: HTMLVideoElement | null,
     waveform: WaveSurfer | null,
     soundManager: AudioManager
@@ -47,6 +50,9 @@ interface GestureComponentProps {
 
 const GestureComponent = (props: GestureComponentProps) => {
     const { video, waveform, soundManager } = props;
+    const [tool, setTool] = useState("Record & train");
+    const [amlOpened, setAmlOpened] = useState(false);
+    const needsCamera = props.studio && !props.cameraActive;
 
     // ---- Per-frame scratch state (only ever used inside the single rAF loop) ----
     let canvasElement: any | null = null;
@@ -663,6 +669,10 @@ const GestureComponent = (props: GestureComponentProps) => {
             return;
         }
 
+        if (props.studio && !video?.srcObject) {
+            rafIdRef.current = requestAnimationFrame(predictWebcam);
+            return;
+        }
         setupCanvas();
         if (video && video.videoHeight > 0 && video.videoWidth > 0) {
             try {
@@ -867,19 +877,25 @@ const GestureComponent = (props: GestureComponentProps) => {
     // Render
     // ---------------------------------------------------------------------------
 
-    return (
+    const overlay = <canvas className="output_canvas" id="output_canvas" width="1280" height="720" style={{ position: 'absolute', top: 0, left: 0, zIndex: 1 }} />;
+    const feedback = (
         <>
             <div style={{ marginTop: "20px" }}>
-                <p id='current_gesture' className="currGesture">wave</p>
+                <p id='current_gesture' className="currGesture">{props.studio ? "Waiting for a gesture" : "wave"}</p>
                 <p className="tooltipGesture">Current gesture</p>
             </div>
             <div className="volumeProgressBar" style={{ display: isVolumeVisible ? "block" : "none" }}>
                 <VolumeProgressBar volume={volume}></VolumeProgressBar>
             </div>
             <div>
-                <canvas className="output_canvas" id="output_canvas" width="1280" height="720" style={{ position: 'absolute', top: 0, left: 0, zIndex: 1 }} />
+                {props.studio && video?.parentElement ? createPortal(overlay, video.parentElement) : overlay}
             </div>
+        </>
+    );
+
+    const modes = <>
             <button
+                aria-pressed={isCustomMode}
                 onClick={() => setIsCustomMode(m => !m)}
                 style={{
                     backgroundColor: isCustomMode ? '#00C8FF' : '#444',
@@ -888,11 +904,12 @@ const GestureComponent = (props: GestureComponentProps) => {
                     fontWeight: 'bold', display: 'block'
                 }}
             >
-                {isCustomMode
+                {props.studio ? "Custom test mode" : isCustomMode
                     ? "🎯 Custom Test Mode: ON (automatic detection OFF)"
                     : "🎛️ Custom Test Mode: OFF (normal app gestures)"}
             </button>
             <button
+                aria-pressed={sonifyOn}
                 onClick={() => setSonifyOn(s => !s)}
                 style={{
                     backgroundColor: sonifyOn ? '#3DDC84' : '#444',
@@ -902,20 +919,26 @@ const GestureComponent = (props: GestureComponentProps) => {
                 }}
                 title="The explanation IS the sound: missing atoms mute notes of a chord; confidence sets brightness."
             >
-                {sonifyOn
+                {props.studio ? "Sonify predictions" : sonifyOn
                     ? "🔊 Sonify Explanation: ON (hear the model's certainty)"
                     : "🔈 Sonify Explanation: OFF"}
             </button>
+    </>;
+    const recordButton = <>
             <button
+                disabled={needsCamera && !isRecording}
                 onClick={handleRecordButtonClick}
                 style={{ backgroundColor: isRecording ? 'green' : 'blue', color: 'white', padding: '10px', borderRadius: '5px', position: 'relative', zIndex: 2 }}
             >
                 {isRecording ? "Stop Recording" : "Start Recording"}
             </button>
+    </>;
+    const labelField = <>
             <input
                 type="text"
                 value={gestureLabel}
                 onChange={handleLabelChange}
+                aria-label="Gesture label"
                 placeholder="Enter Gesture Label"
                 style={{
                     padding: '10px',
@@ -924,6 +947,8 @@ const GestureComponent = (props: GestureComponentProps) => {
                     zIndex: 2
                 }}
             />
+    </>;
+    const recordStatus = <>
             <label>Current Label: {gestureLabel}</label>
             <p style={{ position: 'relative', zIndex: 2 }}>
                 Recorded samples: {recordedGestures.length}
@@ -938,12 +963,13 @@ const GestureComponent = (props: GestureComponentProps) => {
             }}>
                 {trainingStatus}
             </p>
-
-            {/* Gesture -> Sound mapping */}
+    </>;
+    const mapping = <>
             <div style={{ marginTop: '20px', padding: '10px', border: '1px solid #ccc', borderRadius: '5px', position: 'relative', zIndex: 2 }}>
                 <h3>Map Gestures to Sounds</h3>
                 <div style={{ display: 'flex', gap: '10px', alignItems: 'center' }}>
                     <select
+                        aria-label="Gesture to map"
                         value={mapGesture}
                         onChange={(e) => setMapGesture(e.target.value)}
                         style={{ padding: '8px', borderRadius: '4px' }}
@@ -955,6 +981,7 @@ const GestureComponent = (props: GestureComponentProps) => {
                     </select>
 
                     <select
+                        aria-label="Sound to play"
                         value={mapSound}
                         onChange={(e) => setMapSound(e.target.value)}
                         style={{ padding: '8px', borderRadius: '4px' }}
@@ -1010,11 +1037,13 @@ const GestureComponent = (props: GestureComponentProps) => {
                 )}
             </div>
 
+    </>;
+    const prediction = <>
             <div style={{ marginTop: '10px', padding: '10px', border: '1px solid #ccc', borderRadius: '5px', position: 'relative', zIndex: 2 }}>
                 <h3 style={{ margin: '0 0 8px' }}>Test a Gesture</h3>
                 <button
                     onClick={predictGesture}
-                    disabled={!isModelTrained || isCapturingPredict}
+                    disabled={needsCamera || !isModelTrained || isCapturingPredict}
                     style={{
                         backgroundColor: isCapturingPredict ? '#00C8FF' : (isModelTrained ? '#6200EE' : '#999'),
                         color: 'white', padding: '10px 16px', borderRadius: '5px',
@@ -1033,27 +1062,58 @@ const GestureComponent = (props: GestureComponentProps) => {
                     </p>
                 )}
             </div>
-
+    </>;
+    const counts = Object.entries(sampleCounts(recordedGestures));
+    const enoughLabels = counts.length >= 2;
+    const trainButton = <>
             <button
                 onClick={() => {
                     console.log("Train Model button clicked");
                     trainModel();
                 }}
-                disabled={isTraining}
+                disabled={isTraining || (props.studio && !enoughLabels)}
                 style={{ backgroundColor: isTraining ? '#999' : 'blue', color: 'white', padding: '10px', borderRadius: '5px', position: 'relative', zIndex: 2 }}
             >
                 {isTraining ? "Training…" : "Train Model"}
             </button>
-
+    </>;
+    const amlPanel = <>
             <AmlPanel
+                studio={props.studio}
+                canCapture={!needsCamera}
+                enoughLabels={enoughLabels}
                 getTrainingData={getAmlTrainingData}
                 captureStroke={captureStroke}
                 getSonifier={ensureSonifier}
                 sonifyOn={sonifyOn}
                 onPredictedLabel={playMappedSound}
             />
-        </>
-    );
+    </>;
+
+    if (!props.studio) return <>{feedback}{modes}{recordButton}{labelField}{recordStatus}{mapping}{prediction}{trainButton}{amlPanel}</>;
+
+    return <>
+        <div hidden={!!needsCamera}>{feedback}</div>
+        <header className="desk-heading"><h2>Gesture tools</h2></header>
+        <div className="tool-nav" role="group" aria-label="Gesture tool">
+            {["Record & train", "Sound mapping", "Test", "AML"].map(name =>
+                <button type="button" key={name} aria-pressed={tool === name}
+                    onClick={() => { setTool(name); if (name === "AML") setAmlOpened(true); }}>{name}</button>
+            )}
+        </div>
+        <div className="tool-workspace">
+            <div hidden={tool !== "Record & train"}>
+                <label className="studio-label">Gesture label{labelField}</label>
+                <div className="record-actions">{recordButton}{trainButton}</div>
+                <p className="sample-note">{recordedGestures.length} recorded · {isModelTrained ? "Model trained" : "No trained model"}</p>
+                {counts.length > 0 && <p className="sample-note">{counts.map(([name, total]) => name + " · " + total).join(" / ")}</p>}
+                <p className="tool-note" role="status">{needsCamera && !recordedGestures.length ? "Enable hand gestures to record samples for two or more labels." : trainingStatus}</p>
+            </div>
+            <div hidden={tool !== "Sound mapping"}>{mapping}</div>
+            <div hidden={tool !== "Test"}>{prediction}<h3>Recognition settings</h3><div className="record-actions">{modes}</div></div>
+            <div hidden={tool !== "AML"}>{amlOpened && amlPanel}</div>
+        </div>
+    </>;
 };
 
 export default GestureComponent;
