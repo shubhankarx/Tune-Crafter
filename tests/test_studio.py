@@ -42,31 +42,48 @@ class StudioTests(unittest.TestCase):
         chart = page.locator(".spectrum-bars")
         snapshot = chart.evaluate("e => e.innerHTML")
         page.wait_for_function("before => document.querySelector('.spectrum-bars').innerHTML !== before", arg=snapshot)
-        page.get_by_label("Appearance", exact=True).click()
         shell = page.locator(".studio-shell")
-        shades = set()
-        for palette in ("Orchid", "Lagoon", "Amber"):
+        expect(page.locator(".era-photo")).to_have_count(0)
+        self.button("View artwork").click()
+        for year in ("1940s", "1950s", "1960s", "1970s", "1980s", "1990s", "2000s", "2010s", "2020s", "2030s", "2099"):
+            self.button(year).click()
+            expect(shell).to_have_attribute("data-era", year)
+            photo = page.locator(".era-photo")
+            expect(photo).to_have_attribute("src", "/Tune-Crafter/assets/eras/" + year + ".webp")
+            page.wait_for_function("document.querySelector('.era-photo')?.naturalWidth > 0")
+            expect(self.button("Pause")).to_be_visible()
+        self.button("Close artwork").click()
+        page.get_by_label("Appearance", exact=True).click()
+        for palette in ("Match era", "Light", "Dark"):
             self.button(palette).click()
-            shades.add(shell.evaluate("el => getComputedStyle(el).getPropertyValue('--accent').trim()"))
-            backgrounds = set()
-            for background in ("Stage", "Glow", "Solid"):
+            for background in ("Backdrop", "Plain"):
                 self.button(background).click()
                 expect(shell).to_have_attribute("data-palette", palette)
                 expect(shell).to_have_attribute("data-background", background)
-                backgrounds.add(shell.evaluate("el => getComputedStyle(el).backgroundImage"))
+                expect(page.locator(".era-photo")).to_have_count(0)
+                image = shell.evaluate("el => getComputedStyle(el, '::before').backgroundImage")
+                self.assertEqual("2099.webp" in image, background == "Backdrop")
                 expect(self.button("Pause")).to_be_visible()
-            self.assertEqual(len(backgrounds), 3)
-        self.assertEqual(len(shades), 3)
         page.keyboard.press("Escape")
-        expect(page.locator(".appearance")).not_to_have_attribute("open", "")
         self.button("Pause").click()
         page.reload(wait_until="domcontentloaded")
-        expect(shell).to_have_attribute("data-palette", "Amber")
-        expect(shell).to_have_attribute("data-background", "Solid")
+        expect(shell).to_have_attribute("data-palette", "Dark")
+        expect(shell).to_have_attribute("data-background", "Plain")
+        expect(shell).to_have_attribute("data-era", "2099")
         page.get_by_role("link", name="Original interface").click()
         expect(page.locator(".trackNumber")).to_have_count(3)
         page.get_by_role("link", name="Back to studio").click()
-        expect(shell).to_have_attribute("data-palette", "Amber")
+        expect(shell).to_have_attribute("data-era", "2099")
+
+    def test_shared_era_and_saved_preferences(self):
+        page = self.page
+        shell = page.locator(".studio-shell")
+        page.evaluate("localStorage.setItem('tune-crafter.appearance', JSON.stringify({background:'Solid',palette:'Amber'}))")
+        page.goto(self.url + "?era=1940s", wait_until="domcontentloaded")
+        expect(shell).to_have_attribute("data-era", "1940s")
+        expect(shell).to_have_attribute("data-background", "Plain")
+        page.goto(self.url + "?era=unknown", wait_until="domcontentloaded")
+        expect(shell).to_have_attribute("data-era", "1970s")
 
     def test_voice_and_denied_camera(self):
         page = self.page

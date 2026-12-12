@@ -1,12 +1,13 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { FiCamera, FiChevronRight, FiMic, FiPause, FiPlay, FiSkipBack, FiSkipForward, FiSliders, FiVolume2 } from 'react-icons/fi';
+import React, { CSSProperties, useCallback, useEffect, useRef, useState } from 'react';
+import { FiCamera, FiDisc, FiChevronRight, FiMic, FiPause, FiPlay, FiSkipBack, FiSkipForward, FiSliders, FiVolume2 } from 'react-icons/fi';
 import WaveSurfer from 'wavesurfer.js';
 import { AudioManager } from './AudioManager';
 import AudioWaveComponent from './components/AudioWaveComponent';
 import GestureComponent from './components/GestureComponent';
 import SpeechComponent from './components/SpeechComponent';
 import SideBar from './components/SideBar';
-import Appearance, { readAppearance } from './components/Appearance';
+import Appearance, { AppearanceChoice, readAppearance, rememberAppearance } from './components/Appearance';
+import { eras, eraImage } from './eras';
 import TrackSpectrum from './components/TrackSpectrum';
 
 function clock(seconds: number) {
@@ -16,6 +17,21 @@ function clock(seconds: number) {
 
 export default function Studio() {
   const [appearance, setAppearance] = useState(readAppearance);
+  const [gallery, setGallery] = useState(() => new URLSearchParams(window.location.search).get('art') === 'gallery');
+  const era = eras.find(item => item.year === appearance.era)!;
+  const theme = appearance.palette === 'Match era' ? era : appearance.palette === 'Light'
+    ? { base: '#e9eaeb', surface: '#ffffff', ink: '#202124', muted: '#53575c', accent: '#245989', onAccent: '#ffffff', dark: false }
+    : { base: '#161719', surface: '#242629', ink: '#f5f6f7', muted: '#c0c3c8', accent: '#dde1e8', onAccent: '#222427', dark: true };
+  const colors = { '--base': theme.base, '--surface': theme.surface, '--ink': theme.ink,
+    '--muted': theme.muted, '--accent': theme.accent, '--on-accent': theme.onAccent,
+    '--era-image': 'url("' + eraImage(era) + '")', colorScheme: theme.dark ? 'dark' : 'light' } as CSSProperties;
+  function chooseAppearance(choice: AppearanceChoice) {
+    setAppearance(choice);
+    rememberAppearance(choice);
+    const url = new URL(window.location.href);
+    url.searchParams.set('era', choice.era);
+    window.history.replaceState(null, '', url);
+  }
   const [manager] = useState(() => new AudioManager(null));
   const [wave, setWave] = useState<WaveSurfer | null>(null);
   const [track, setTrack] = useState('Original Track');
@@ -68,6 +84,13 @@ export default function Studio() {
     };
   }, [manager, wave]);
 
+  useEffect(() => {
+    if (!wave || !buffer) return;
+    wave.setWaveColor(theme.accent);
+    wave.setProgressColor(theme.ink);
+    wave.setCursorColor(theme.ink);
+  }, [wave, buffer, theme.accent, theme.ink]);
+
   useEffect(() => () => {
     cameraRequest.current++;
     stream.current?.getTracks().forEach(t => t.stop());
@@ -117,15 +140,42 @@ export default function Studio() {
   }
 
   const duration = buffer?.duration || 0;
-  return <div className="studio-shell" data-palette={appearance.palette} data-background={appearance.background}>
+  return <div className="studio-shell" style={colors} data-era={era.year} data-palette={appearance.palette} data-background={appearance.background}>
     <main className="studio-main">
       <header className="studio-header"><span className="studio-brand"><FiSliders aria-hidden="true" />Tune Crafter</span>
-        <nav aria-label="Studio options"><Appearance choice={appearance} onChange={setAppearance} /><a href="?view=original">Original interface <FiChevronRight aria-hidden="true" /></a></nav></header>
+        <nav aria-label="Studio options"><Appearance choice={appearance} onChange={chooseAppearance} /><a href="?view=original">Original interface <FiChevronRight aria-hidden="true" /></a></nav></header>
       <div className="waveForm"><AudioWaveComponent studio ref={setWave} audioUrl="assets/sounds/audio.mp3" soundManager={manager} /></div>
+      <section className="era-strip" aria-label="Music era settings">
+        <label className="era-control">
+          <span>Listening era</span>
+          <select aria-label="Listening era" value={era.year} onChange={e => chooseAppearance({ ...appearance, era: e.target.value })}>
+            {eras.map(item => <option key={item.year} value={item.year}>{item.year} · {item.title}{['2030s', '2099'].includes(item.year) ? ' (imagined)' : ''}</option>)}
+          </select>
+        </label>
+        <button type="button" aria-expanded={gallery} aria-controls="era-gallery" onClick={() => {
+          const url = new URL(window.location.href);
+          if (gallery) url.searchParams.delete('art'); else url.searchParams.set('art', 'gallery');
+          window.history.replaceState(null, '', url);
+          setGallery(!gallery);
+        }}>{gallery ? 'Close artwork' : 'View artwork'}</button>
+      </section>
+      {gallery && <section className="era-stage" id="era-gallery" aria-label="Era artwork">
+        <div className="era-art">
+          <img key={era.year} className="era-photo" src={eraImage(era)} alt={era.alt} />
+          <div className="era-caption">
+            <span className="era-date">{era.year}{['2030s', '2099'].includes(era.year) && ' · Imagined future'}</span>
+            <h2>{era.title}</h2><p>{era.caption}</p>
+          </div>
+        </div>
+        <nav className="era-years" aria-label="Choose a music era">
+          {eras.map(item => <button key={item.year} aria-pressed={era.year === item.year}
+            onClick={() => chooseAppearance({ ...appearance, era: item.year })}>{item.year}</button>)}
+        </nav>
+      </section>}
       <div className="studio-content">
         <section className="studio-card playback" aria-label="Audio player">
           <div className="transport">
-            <div className="track-name"><img src="logo.jpeg" alt="" width="68" height="68" />
+            <div className="track-name"><span className="track-icon"><FiDisc aria-hidden="true" /></span>
               <div><span className="field-label">Now playing</span><h1>{track}</h1></div>
             </div>
             <div className="playback-actions">
