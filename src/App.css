@@ -96,6 +96,7 @@ html {
 
 .output_canvas {
   position: absolute;
+  pointer-events: none;
   z-index: 0;
   top: 0px;
   right: 0px;
